@@ -1,7 +1,4 @@
-import type {
-  GainAndLossEvent,
-  GainAndLossEventXlsxRow,
-} from "./etrade.types";
+import type { GainAndLossEvent, GainAndLossEventXlsxRow } from "./etrade.types";
 import { getDateString, parseEtradeDate } from "@/lib/date";
 import XLSX from "xlsx";
 
@@ -43,7 +40,12 @@ const parseEtradeGLRow = (row: GainAndLossEventXlsxRow): GainAndLossEvent => {
   );
   // For now consider that a non-US qualified plan is FR qualified.
   // FIXME: this is actually wrong, ETrade doesn't fill in the "Qualified Plan" column for qualified RSU plans.
-  const qualifiedIn = row["Qualified Plan"] === "Qualified" ? "us" : "fr";
+  const qualifiedIn =
+    ("Qualified Plan" in row
+      ? row["Qualified Plan"]
+      : row["Qualified Plan?"]) === "Qualified"
+      ? "us"
+      : "fr";
 
   // Make sure each row is valid
   return {
@@ -86,4 +88,3 @@ export const parseEtradeGL = async (
 
   return Promise.resolve(data);
 };
-
