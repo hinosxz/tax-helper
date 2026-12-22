@@ -32,6 +32,12 @@ Open [http://localhost:3000](http://localhost:3000) with your browser to see the
 
 You can start editing the app by modifying any component located in `app/`. The page auto-updates as you edit the files.
 
+### Refreshing historical exchange rates
+
+Run `npm run update-exchange-rates` after each year closes. It downloads [European Central Bank reference rates](https://data.ecb.europa.eu/data/datasets/EXR/EXR.D.USD.EUR.SP00.A) (USD per EUR, daily, 1999 through the previous UTC year), drops explicit nulls, validates coverage and writes date-to-rate maps. Review and commit `public/exchange-rates/` and `lib/ecb-coverage.json` together. To reproduce a download offline, pass the saved SDMX JSON response with `npm run update-exchange-rates -- /path/to/response.json`.
+
+The report downloads only the years it needs. Unbundled years and missing files use `/api/euro/year/[year]`. Missing observations after weekend and French holiday adjustment fail the report rather than silently changing the conversion date. See the [live ECB benchmark](tests/exchange-rates/README.md) for upstream diagnostics.
+
 ### Testing
 
 #### Unit tests

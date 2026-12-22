@@ -176,48 +176,7 @@ function extractDatesAndSymbols(buffer: Buffer): {
 // ECB exchange rates
 // ---------------------------------------------------------------------------
 
-interface EcbResponse {
-  dataSets: Array<{
-    series: {
-      "0:0:0:0:0": { observations: Record<string, [number]> };
-    };
-  }>;
-  structure: {
-    dimensions: {
-      observation: Array<{ values: Array<{ id: string }> }>;
-    };
-  };
-}
-
-async function fetchEcbRates(
-  startDate: string,
-  endDate: string,
-): Promise<Record<string, number>> {
-  const url = new URL(
-    "https://data-api.ecb.europa.eu/service/data/EXR/D.USD.EUR.SP00.A",
-  );
-  url.searchParams.set("format", "jsondata");
-  url.searchParams.set("detail", "dataonly");
-  url.searchParams.set("startPeriod", startDate);
-  url.searchParams.set("endPeriod", endDate);
-
-  const res = await fetch(url.toString());
-  if (!res.ok) {
-    throw new Error(`ECB API ${res.status}: ${res.statusText}`);
-  }
-
-  const data = (await res.json()) as EcbResponse;
-  const tradingDates = data.structure.dimensions.observation[0].values.map(
-    (v) => v.id,
-  );
-  const observations = data.dataSets[0].series["0:0:0:0:0"].observations;
-
-  const result: Record<string, number> = {};
-  for (const [idx, values] of Object.entries(observations)) {
-    result[tradingDates[Number(idx)]] = values[0];
-  }
-  return result;
-}
+import { fetchEcbRates } from "../../lib/ecb";
 
 /** Walk backwards up to 10 days to find a trading day rate. */
 function resolveRate(date: string, allRates: Record<string, number>): number {
