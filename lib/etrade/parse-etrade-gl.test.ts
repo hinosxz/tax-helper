@@ -104,26 +104,32 @@ describe("parseEtradeGL", () => {
     });
   });
 
-  it("marks Qualified Plan value as US-qualified", async () => {
-    const file = buildXlsx(HEADERS_2025, [
-      [
-        "Sell",
-        "DDOG",
-        "SO",
-        50,
-        "05/12/2019",
-        "05/09/2023",
-        "03/28/2017",
-        6.3667,
-        0.8517,
-        0,
-        80.81,
-        "Qualified",
-      ],
-    ]);
-    const result = await parseEtradeGL(file);
-    expect(result[0].qualifiedIn).toBe("us");
-  });
+  it.each(["Qualified Plan", "Qualified Plan?"])(
+    "recognizes US qualification under %s",
+    async (header) => {
+      const headers = HEADERS_2025.map((name) =>
+        name === "Qualified Plan" ? header : name,
+      );
+      const file = buildXlsx(headers, [
+        [
+          "Sell",
+          "DDOG",
+          "SO",
+          50,
+          "05/12/2019",
+          "05/09/2023",
+          "03/28/2017",
+          6.3667,
+          0.8517,
+          0,
+          80.81,
+          "Qualified",
+        ],
+      ]);
+      const result = await parseEtradeGL(file);
+      expect(result[0].qualifiedIn).toBe("us");
+    },
+  );
 
   it("rejects when a required field is missing", async () => {
     const file = buildXlsx(HEADERS_2025, [
