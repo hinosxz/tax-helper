@@ -4,6 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
+    "update-exchange-rates": "ts-node --project tsconfig.node.json scripts/update-exchange-rates.ts",
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
@@ -20,7 +21,6 @@
     "@tippyjs/react": "^4.2.6",
     "classnames": "^2.5.1",
     "next": "14.1.3",
-    "p-limit": "^3.1.0",
     "react": "^18",
     "react-dom": "^18",
     "react-hot-toast": "^2.4.1",
