@@ -25,7 +25,7 @@ const HEADERS_2025 = [
   "Acquisition Cost Per Share",
   "Purchase Date Fair Mkt. Value",
   "Proceeds Per Share",
-  "Qualified Plan",
+  "Qualified Plan?",
 ];
 
 const HEADERS_PRE2025 = [
@@ -104,30 +104,38 @@ describe("parseEtradeGL", () => {
     });
   });
 
-  it.each(["Qualified Plan", "Qualified Plan?"])(
-    "recognizes US qualification under %s",
-    async (header) => {
-      const headers = HEADERS_2025.map((name) =>
-        name === "Qualified Plan" ? header : name,
-      );
-      const file = buildXlsx(headers, [
-        [
-          "Sell",
-          "DDOG",
-          "SO",
-          50,
-          "05/12/2019",
-          "05/09/2023",
-          "03/28/2017",
-          6.3667,
-          0.8517,
-          0,
-          80.81,
-          "Qualified",
-        ],
+  it.each([
+    ["pre-2025", HEADERS_PRE2025],
+    ["2025", HEADERS_2025],
+    [
+      "2025 with legacy header",
+      HEADERS_2025.map((name) =>
+        name === "Qualified Plan?" ? "Qualified Plan" : name,
+      ),
+    ],
+  ] as const)(
+    "classifies each sale independently in a %s export",
+    async (_, headers) => {
+      const rows = ["Qualified", "Non-Qualified", ""].map((qualification) => [
+        "Sell",
+        "DDOG",
+        "SO",
+        50,
+        "05/12/2019",
+        "05/09/2023",
+        "03/28/2017",
+        6.3667,
+        0.8517,
+        0,
+        80.81,
+        qualification,
       ]);
-      const result = await parseEtradeGL(file);
-      expect(result[0].qualifiedIn).toBe("us");
+      const result = await parseEtradeGL(buildXlsx(headers, rows));
+      expect(result.map((sale) => sale.qualifiedIn)).toEqual([
+        "us",
+        "fr",
+        "fr",
+      ]);
     },
   );
 
