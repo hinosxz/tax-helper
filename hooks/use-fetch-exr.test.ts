@@ -15,19 +15,12 @@ it("falls back to the annual API when a bundled file is missing", async () => {
     "/api/euro/year/2024",
   ]);
 });
-it("limits simultaneous requests", async () => {
-  let active = 0,
-    peak = 0;
-  jest.spyOn(global, "fetch").mockImplementation(async () => {
-    peak = Math.max(peak, ++active);
-    await Promise.resolve();
-    active--;
-    return Response.json({ "2024-01-02": 1.05 });
-  });
-  await Promise.all(
-    Array.from({ length: 25 }, () => fetchYear("2024", signal)),
-  );
-  expect(peak).toBe(4);
+it("passes cancellation through to the annual API for unbundled years", async () => {
+  const fetcher = jest
+    .spyOn(global, "fetch")
+    .mockResolvedValue(Response.json({ "2099-01-02": 1.05 }));
+  await fetchYear("2099", signal);
+  expect(fetcher).toHaveBeenCalledWith("/api/euro/year/2099", { signal });
 });
 it.each([
   [400, false],

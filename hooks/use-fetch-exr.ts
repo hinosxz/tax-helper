@@ -1,12 +1,10 @@
 import { ONE_DAY } from "@/lib/constants";
 import { useQueries } from "@tanstack/react-query";
-import pLimit from "p-limit";
 import { useBankHolidays } from "./use-bank-holiday";
 import { dayBefore, isWeekend } from "@/lib/date";
 import coverage from "@/lib/ecb-coverage.json";
 import type { Rates } from "@/lib/ecb";
 
-const limit = pLimit(4);
 class HttpError extends Error {
   constructor(readonly status: number) {
     super(`Exchange rate HTTP ${status}`);
@@ -19,30 +17,29 @@ export const retryRate = (attempt: number, error: unknown) =>
     : error instanceof TypeError);
 const bundled = (year: string) =>
   Number(year) >= coverage.first && Number(year) <= coverage.last;
-export const fetchYear = (year: string, signal: AbortSignal) =>
-  limit(async () => {
-    if (signal.aborted) throw new DOMException("Cancelled", "AbortError");
-    const api = `/api/euro/year/${year}`;
-    let response = await fetch(
-      bundled(year) ? `/exchange-rates/${year}.json` : api,
-      { signal },
-    );
-    if (bundled(year) && response.status === 404)
-      response = await fetch(api, { signal });
-    if (!response.ok) throw new HttpError(response.status);
-    const rates: Rates = await response.json();
-    if (
-      !rates ||
-      typeof rates !== "object" ||
-      !Object.keys(rates).length ||
-      Object.entries(rates).some(
-        ([date, rate]) =>
-          !date.startsWith(`${year}-`) || !Number.isFinite(rate) || rate <= 0,
-      )
+export async function fetchYear(year: string, signal: AbortSignal) {
+  if (signal.aborted) throw new DOMException("Cancelled", "AbortError");
+  const api = `/api/euro/year/${year}`;
+  let response = await fetch(
+    bundled(year) ? `/exchange-rates/${year}.json` : api,
+    { signal },
+  );
+  if (bundled(year) && response.status === 404)
+    response = await fetch(api, { signal });
+  if (!response.ok) throw new HttpError(response.status);
+  const rates: Rates = await response.json();
+  if (
+    !rates ||
+    typeof rates !== "object" ||
+    !Object.keys(rates).length ||
+    Object.entries(rates).some(
+      ([date, rate]) =>
+        !date.startsWith(`${year}-`) || !Number.isFinite(rate) || rate <= 0,
     )
-      throw new Error("Invalid exchange rate");
-    return rates;
-  });
+  )
+    throw new Error("Invalid exchange rate");
+  return rates;
+}
 
 export const useExchangeRates = (dates: string[]) => {
   const holidays = useBankHolidays();
