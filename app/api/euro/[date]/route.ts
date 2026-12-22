@@ -1,92 +1,77 @@
-const API_BASE_URL =
+const endpoint =
   "https://data-api.ecb.europa.eu/service/data/EXR/D.USD.EUR.SP00.A";
+const pending = new Map<string, Promise<number>>();
 
-interface Series {
-  "0:0:0:0:0": {
-    observations: {
-      "0": [number];
-    };
-  };
-}
-interface DataSet {
-  action: string;
-  validFrom: string;
-  series: Series;
-}
-interface Response {
-  dataSets: DataSet[];
-}
-
-const baseFetchExchangeRate = async (date: string): Promise<number> => {
-  const url = new URL(API_BASE_URL);
-  url.searchParams.set("format", "jsondata");
-  url.searchParams.set("detail", "dataonly");
-  url.searchParams.set("startPeriod", date);
-  url.searchParams.set("endPeriod", date);
-
-  // Fetch the exchange rate, with no cache to avoid having staled data
-  return fetch(url, { cache: "no-cache" })
-    .then((res) => {
-      try {
-        return res.json();
-      } catch (error) {
-        // Transform the error into a more user-friendly one
-        throw new Error(
-          `${(error as Error).message} for ${date}
-Response status: ${res.statusText} ${res.statusText}
-Response body:
-${res.text()}`,
-        );
-      }
-    })
-    .then(
-      (data: Response) =>
-        data.dataSets[0].series["0:0:0:0:0"].observations[0][0],
-    );
-};
-
-/**
- * Use a Map of promises instead of map of numbers, so that if we receive 2 requests at the same time on the same date,
- * we can start only 1, and use the same promise for both.
- */
-const CACHE_EXCHANGE_RATE_PROMISES = new Map<string, Promise<number>>();
-const fetchExchangeRate = async (date: string): Promise<number> => {
-  const cachedPromiseExchangeRate = CACHE_EXCHANGE_RATE_PROMISES.get(date);
-  if (cachedPromiseExchangeRate != null) {
-    return cachedPromiseExchangeRate;
-  }
-
-  const exchangeRatePromise = baseFetchExchangeRate(date);
-  // Eagerly set in the cache
-  CACHE_EXCHANGE_RATE_PROMISES.set(date, exchangeRatePromise);
-
-  // Auto clean if the promise throws (only keep clean ones in the cache)
-  exchangeRatePromise.catch(() => {
-    CACHE_EXCHANGE_RATE_PROMISES.delete(date);
+async function load(date: string): Promise<number> {
+  const query = new URLSearchParams({
+    format: "jsondata",
+    detail: "dataonly",
+    startPeriod: date,
+    endPeriod: date,
   });
-
-  return exchangeRatePromise;
-};
+  const start = Date.now();
+  const signal = AbortSignal.timeout(8000);
+  let status;
+  try {
+    const response = await fetch(`${endpoint}?${query}`, {
+      cache: "no-store",
+      signal,
+    });
+    status = response.status;
+    if (!response.ok) throw new Error("ECB unavailable");
+    const body = await response.json();
+    const rate =
+      body.dataSets?.[0]?.series?.["0:0:0:0:0"]?.observations?.[0]?.[0];
+    if (
+      !Number.isFinite(rate) ||
+      rate <= 0 ||
+      body.structure?.dimensions?.observation?.[0]?.values?.[0]?.id !== date
+    )
+      throw new Error("Invalid ECB observation");
+    return rate;
+  } finally {
+    console.info("ECB lookup", {
+      status,
+      elapsedMs: Date.now() - start,
+      timeout: signal.aborted,
+    });
+  }
+}
 
 export async function GET(
   _request: Request,
-  { params }: { params: { date: string } },
+  { params: { date } }: { params: { date: string } },
 ) {
-  try {
-    const exchangeRate = await fetchExchangeRate(params.date);
-    return Response.json(exchangeRate, { status: 200 });
-  } catch (error) {
-    console.error(error);
-    // Invalidate the cache, just in case
-    if (CACHE_EXCHANGE_RATE_PROMISES.has(params.date)) {
-      CACHE_EXCHANGE_RATE_PROMISES.delete(params.date);
-    }
+  const invalid = { headers: { "Cache-Control": "no-store" } };
+  if (
+    !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
+    !Number.isFinite(Date.parse(date)) ||
+    new Date(date).toISOString().slice(0, 10) !== date ||
+    date < "1999-01-01" ||
+    date > new Date().toISOString().slice(0, 10)
+  )
     return Response.json(
-      {
-        error:
-          (error as Error).message || `Failed to fetch euro for ${params.date}`,
+      { error: "Invalid date" },
+      { ...invalid, status: 400 },
+    );
+  try {
+    const result =
+      pending.get(date) ?? load(date).finally(() => pending.delete(date));
+    pending.set(date, result);
+    const rate = await result;
+    const historical = Date.now() - Date.parse(date) > 7 * 86400000;
+    return Response.json(rate, {
+      headers: {
+        "Cache-Control": `public, max-age=${historical ? 86400 : 300}`,
+        "Vercel-CDN-Cache-Control": `public, s-maxage=${historical ? 31536000 : 300}`,
       },
-      { status: 500 },
+    });
+  } catch (error) {
+    const timeout =
+      error instanceof DOMException && error.name === "TimeoutError";
+    return Response.json(
+      { error: "Exchange rate unavailable" },
+      { ...invalid, status: timeout ? 504 : 502 },
     );
   }
 }
